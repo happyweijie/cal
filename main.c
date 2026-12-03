@@ -2,8 +2,12 @@
 #include <stdlib.h>
 #include <time.h>
 #include <stdbool.h>
+#include <string.h>
 
 #define BASE_YEAR 1900
+#define MONTH_WIDTH 28 // 7 length-4 cells
+#define LINE_COUNT 8 // title + weekday header + 6 weeks
+#define LINE_BUFFER_SIZE 40
 
 static const char * MONTH_NAMES[] = {
     "", "Jan", "Feb", "Mar", "Apr", "May", "Jun",
@@ -11,8 +15,14 @@ static const char * MONTH_NAMES[] = {
 };
 
 /* Printing output */
+void make_month_lines(int year, int month, const struct tm *now, 
+    char lines[LINE_COUNT][LINE_BUFFER_SIZE]);
 void print_month(int year, int month, const struct tm *now);
 void print_year(int year, const struct tm *now);
+void print_calendar_line(
+    int year, int month, const struct tm *now,
+    int line, const char *text
+);
 
 /* Utility functions for getting info about month */
 int get_first_of_month_wday(int year, int month);
@@ -41,22 +51,19 @@ int main(int argc, char *argv[]) {
             year = get_year(now);
             month = get_month(now);
             break;
-
         case 2: // cal 2026
             year = atoi(argv[1]);
             break;
-
         case 3: // cal 2026 12
             year = atoi(argv[1]);
             month = atoi(argv[2]);
             break;
-
         default:
             printf("Usage: %s <year> <month>\n", argv[0]);
             return 1;
     }
 
-    if (month) {
+    if (month != 0) {
         print_month(year, month, now);
     } else {
         print_year(year, now);
@@ -64,42 +71,106 @@ int main(int argc, char *argv[]) {
 }
 
 // Functions for printing output
-void print_month(int year, int month, const struct tm *now) {
+void make_month_lines(
+    int year, int month, const struct tm *now,
+    char lines[LINE_COUNT][LINE_BUFFER_SIZE]
+) {
+    for (int i = 0; i < LINE_COUNT; i++) {
+        lines[i][0] = '\0';
+    }
+
+    // month name padded
+    int padding = (MONTH_WIDTH - (int) strlen(MONTH_NAMES[month])) / 2;
+    snprintf(lines[0], MONTH_WIDTH + 1, "%*s%s", 
+        padding, "", 
+        MONTH_NAMES[month]
+    );
+
+    snprintf(lines[1], MONTH_WIDTH + 1, "Sun Mon Tue Wed Thu Fri Sat");
+
     int first_day_wday = get_first_of_month_wday(year, month);
     int last_day = get_days_in_month(year, month);
 
-    printf("Sun Mon Tue Wed Thu Fri Sat\n");
-    for (int i = 0; i < first_day_wday; i++) {
-        printf("    "); // each cell spans 4 cells
-    }
-
     for (int day = 1; day <= last_day; day++) {
+        int cell = first_day_wday + day - 1;
+        int week = cell / 7;
+        int column = cell % 7;
+        int line_index = 2 + week; // offset for month and days lines
+        int position = column * 4;
+
+        char value[32];
+
         // highlight current date
-        if (is_current_date(year, month, day, now)) {
-            printf("%s%3d%s ", "\033[7m", day, "\033[0m");
-        } else {
-            printf("%3d ", day);
-        }
+        snprintf(value, sizeof(value), "%3d ", day);
 
-        // print newline once we get to saturdays
-        // which are not last day of the month
-        if (
-            (first_day_wday + day) % 7 == 0
-            && day != last_day
-        ) {
-            printf("\n");
+        // Pad to the cell's position, then append the day.
+        int length = (int) strlen(lines[line_index]);
+        while (length < position) {
+            lines[line_index][length] = ' ';
+            length++;
         }
+        lines[line_index][length] = '\0';
+        strncat(lines[line_index], value, MONTH_WIDTH - strlen(lines[line_index]));
     }
+}
 
-    printf("\n");
+void print_month(int year, int month, const struct tm *now) {
+    char lines[LINE_COUNT][LINE_BUFFER_SIZE];
+    make_month_lines(year, month, now, lines);
+
+    for (int i = 0; i < LINE_COUNT; i++) {
+        print_calendar_line(year, month, now, i, lines[i]);
+        printf("\n");
+    }
 }
 
 void print_year(int year, const struct tm *now) {
-    for (int month = 1; month <= 12; month++) {
-        printf("----------- %s -----------\n", MONTH_NAMES[month]);
-        print_month(year, month, now);
-        printf("\n");
+    char months[3][LINE_COUNT][LINE_BUFFER_SIZE];
+
+    for (int first_month = 1; first_month <= 12; first_month += 3) {
+        for (int i = 0; i < 3; i++) {
+            make_month_lines(year, first_month + i, now, months[i]);
+        }
+
+        for (int line = 0; line < LINE_COUNT; line++) {
+            for (int i = 0; i < 3; i++) {
+                print_calendar_line(
+                    year, first_month + i, now, line, months[i][line]
+                );
+                printf("  ");
+            }
+            printf("\n");
+        }
     }
+}
+
+void print_calendar_line(
+    int year, int month, const struct tm *now,
+    int line, const char *text
+) {
+    if (line < 2) {
+        printf("%-*s", MONTH_WIDTH, text);
+        return;
+    }
+
+    int first_day_wday = get_first_of_month_wday(year, month);
+    int last_day = get_days_in_month(year, month);
+    int week = line - 2;
+
+    for (int column = 0; column < 7; column++) {
+        int day = week * 7 + column - first_day_wday + 1;
+
+        if (day < 1 || day > last_day) {
+            printf("    ");
+        } else if (is_current_date(year, month, day, now)) {
+            printf("\033[7m%3d\033[0m ", day);
+        } else {
+            printf("%3d ", day);
+        }
+    }
+
+    // Pad the month column so adjacent months stay aligned.
+    printf("%*s", MONTH_WIDTH - 28, "");
 }
 
 //============= Utility Functions ==================
