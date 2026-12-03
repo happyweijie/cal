@@ -81,8 +81,12 @@ void print_month(int year, int month, const struct tm *now) {
             printf("%3d ", day);
         }
 
-        // print newline once we get to saturday
-        if ((first_day_wday + day) % 7 == 0) {
+        // print newline once we get to saturdays
+        // which are not last day of the month
+        if (
+            (first_day_wday + day) % 7 == 0
+            && day != last_day
+        ) {
             printf("\n");
         }
     }
@@ -94,6 +98,7 @@ void print_year(int year, const struct tm *now) {
     for (int month = 1; month <= 12; month++) {
         printf("----------- %s -----------\n", MONTH_NAMES[month]);
         print_month(year, month, now);
+        printf("\n");
     }
 }
 
